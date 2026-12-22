@@ -1,4 +1,10 @@
+import type { Metadata } from "next";
 import ResetPasswordForm from "./ResetPasswordForm";
+
+export const metadata: Metadata = {
+  title: "Sign in",
+  description: "Sign in",
+};
 
 export default async function ResetPasswordPage({
   searchParams,

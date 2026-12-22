@@ -1,8 +1,14 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import EpisodeList from "@/components/EpisodeList";
 import UploadForm from "./UploadForm";
+
+export const metadata: Metadata = {
+  title: "The Message",
+  description: "Private audio library.",
+};
 
 export default async function TheMessagePage() {
   const session = await auth();
@@ -48,6 +54,15 @@ export default async function TheMessagePage() {
   ]);
 
   const standalone = episodes.filter((e) => !e.series);
+  const isAdmin = user.role === "ADMIN";
+  const seriesNames = seriesList.map((s) => s.name);
+
+  const toListItem = (episode: (typeof episodes)[number]) => ({
+    id: episode.id,
+    title: episode.title,
+    date: episode.date,
+    seriesName: episode.series?.name ?? null,
+  });
 
   const seriesGroups = seriesList
     .map((series) => ({
@@ -55,7 +70,8 @@ export default async function TheMessagePage() {
       episodes: episodes
         .filter((e) => e.seriesId === series.id)
         // Chronological within a series, so members can follow along in order.
-        .sort((a, b) => a.date.getTime() - b.date.getTime()),
+        .sort((a, b) => a.date.getTime() - b.date.getTime())
+        .map(toListItem),
     }))
     .filter((group) => group.episodes.length > 0)
     // Newest series activity first.
@@ -74,9 +90,9 @@ export default async function TheMessagePage() {
         Podcast episodes, newest first.
       </p>
 
-      {user.role === "ADMIN" && (
+      {isAdmin && (
         <div className="mt-8">
-          <UploadForm existingSeries={seriesList.map((s) => s.name)} />
+          <UploadForm existingSeries={seriesNames} />
         </div>
       )}
 
@@ -87,7 +103,11 @@ export default async function TheMessagePage() {
               {series.name}
             </h2>
             <div className="mt-4">
-              <EpisodeList episodes={seriesEpisodes} />
+              <EpisodeList
+                episodes={seriesEpisodes}
+                isAdmin={isAdmin}
+                existingSeries={seriesNames}
+              />
             </div>
           </div>
         ))}
@@ -100,7 +120,11 @@ export default async function TheMessagePage() {
               </h2>
             )}
             <div className="mt-4">
-              <EpisodeList episodes={standalone} />
+              <EpisodeList
+                episodes={standalone.map(toListItem)}
+                isAdmin={isAdmin}
+                existingSeries={seriesNames}
+              />
             </div>
           </div>
         )}

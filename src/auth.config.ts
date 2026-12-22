@@ -1,5 +1,18 @@
 import type { NextAuthConfig } from "next-auth";
 
+const PUBLIC_PAGE_PATHS = new Set([
+  "/sign-in",
+  "/reset-password",
+  "/robots.txt",
+]);
+
+function isPublicPath(path: string) {
+  if (PUBLIC_PAGE_PATHS.has(path)) return true;
+  if (path.startsWith("/api/auth")) return true;
+  if (path === "/api/register") return true;
+  return false;
+}
+
 // Edge-safe subset of the Auth.js config: no Prisma adapter, no bcrypt.
 // This is the only part bundled into middleware (which runs on the Edge
 // runtime); the full config with the database adapter lives in `auth.ts`
@@ -30,21 +43,47 @@ export default {
       const isLoggedIn = !!auth?.user;
       const role = auth?.user?.role;
 
-      if (path.startsWith("/admin")) {
-        if (!isLoggedIn) {
-          return Response.redirect(new URL("/sign-in", request.nextUrl));
-        }
-        if (role !== "ADMIN") {
-          return Response.redirect(new URL("/", request.nextUrl));
+      if (isPublicPath(path)) {
+        if (isLoggedIn && (path === "/sign-in" || path === "/sign-up")) {
+          return Response.redirect(new URL("/the-message", request.nextUrl));
         }
         return true;
       }
 
-      if (path.startsWith("/the-message")) {
+      if (
+        path === "/sign-up" ||
+        path.startsWith("/sign-up/") ||
+        path === "/forgot-password" ||
+        path.startsWith("/forgot-password/")
+      ) {
+        return Response.redirect(new URL("/sign-in", request.nextUrl));
+      }
+
+      if (path.startsWith("/uploads")) {
         if (!isLoggedIn) {
-          return Response.redirect(new URL("/sign-in", request.nextUrl));
+          return Response.json({ error: "Unauthorized" }, { status: 401 });
         }
-        return true;
+        return Response.json({ error: "Not found" }, { status: 404 });
+      }
+
+      if (!isLoggedIn) {
+        if (path.startsWith("/api/")) {
+          return Response.json({ error: "Unauthorized" }, { status: 401 });
+        }
+        return Response.redirect(new URL("/sign-in", request.nextUrl));
+      }
+
+      if (path === "/") {
+        return Response.redirect(new URL("/the-message", request.nextUrl));
+      }
+
+      if (path.startsWith("/admin") || path.startsWith("/api/admin")) {
+        if (role !== "ADMIN") {
+          if (path.startsWith("/api/")) {
+            return Response.json({ error: "Forbidden" }, { status: 403 });
+          }
+          return Response.redirect(new URL("/the-message", request.nextUrl));
+        }
       }
 
       return true;

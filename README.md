@@ -1,7 +1,8 @@
 # The Message
 
-A Next.js (App Router) website for "The Message" church, with a gated
-podcast page and an admin dashboard.
+A private Next.js (App Router) website for "The Message" church, with a
+gated podcast page and an admin dashboard. Public sign-up is disabled;
+the admin creates member accounts from `/admin/users`.
 
 ## Stack
 
@@ -35,10 +36,10 @@ podcast page and an admin dashboard.
 
 ### Becoming the admin
 
-The **first account** that signs up (via Google or email/password) with
-the address in `ADMIN_EMAIL` is automatically promoted to `role: ADMIN`.
-If you set `ADMIN_EMAIL` after already signing up, run `npm run db:seed`
-to promote the existing user with that email.
+The **first Google sign-in** with the address in `ADMIN_EMAIL` creates
+and promotes that account to `role: ADMIN`. Public sign-up is disabled,
+so other members must be created by the admin. If you set `ADMIN_EMAIL`
+after the account already exists, run `npm run db:seed` to promote it.
 
 ### Email verification in local dev
 
@@ -92,7 +93,7 @@ See `.env.example` for the full list and inline notes.
 
 ## Pages
 
-- `/` — homepage with hero + scripture quotes
-- `/sign-in`, `/sign-up` — auth pages (Google + email/password)
-- `/the-message` — gated podcast list + player; admins also see an upload form
-- `/admin/users` — admin-only users table + full login history
+- `/` — redirects signed-in users to `/the-message`; visitors are sent to `/sign-in`
+- `/sign-in` — the only public page (plain sign-in form)
+- `/the-message` — gated podcast list + streaming player; only admins can upload, edit, or delete sermons
+- `/admin/users` — admin-only user table, create-user form, delete button, and login history

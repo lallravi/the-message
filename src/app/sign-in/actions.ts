@@ -20,12 +20,6 @@ export async function credentialsSignInAction(
     return {};
   } catch (error) {
     if (error instanceof AuthError) {
-      const code = (error as AuthError & { code?: string }).code;
-      if (code === "email_not_verified") {
-        return {
-          error: "Please verify your email before signing in — check your inbox for the verification link.",
-        };
-      }
       return { error: "Invalid email or password." };
     }
     throw error;
