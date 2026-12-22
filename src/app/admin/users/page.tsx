@@ -1,7 +1,15 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { setUserApprovalAction } from "./actions";
+import CreateUserForm from "./CreateUserForm";
+import DeleteUserButton from "./DeleteUserButton";
+
+export const metadata: Metadata = {
+  title: "Users",
+  description: "Account administration.",
+};
 
 function formatDateTime(date: Date | null) {
   if (!date) return "—";
@@ -47,8 +55,10 @@ export default async function AdminUsersPage() {
         Users
       </h1>
       <p className="mt-2 text-sm text-foreground/70">
-        All registered users and their sign-up / login activity.
+        Family accounts and their login activity. Public sign-up is disabled.
       </p>
+
+      <CreateUserForm />
 
       <div className="mt-8 overflow-x-auto rounded-lg border border-border">
         <table className="min-w-full divide-y divide-border text-sm">
@@ -56,9 +66,10 @@ export default async function AdminUsersPage() {
             <tr>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Name</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Email</th>
+              <th className="px-4 py-3 text-left font-medium text-foreground/70">Sermon access</th>
+              <th className="px-4 py-3 text-left font-medium text-foreground/70">Actions</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Sign-up method</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Verified</th>
-              <th className="px-4 py-3 text-left font-medium text-foreground/70">Sermon access</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Signed up</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Last login</th>
             </tr>
@@ -75,12 +86,6 @@ export default async function AdminUsersPage() {
                   )}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3">{user.email}</td>
-                <td className="whitespace-nowrap px-4 py-3">
-                  {user.provider === "GOOGLE" ? "Google" : "Email / password"}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3">
-                  {user.emailVerified ? "Yes" : "No"}
-                </td>
                 <td className="whitespace-nowrap px-4 py-3">
                   {user.role === "ADMIN" ? (
                     <span className="rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
@@ -113,6 +118,19 @@ export default async function AdminUsersPage() {
                       </form>
                     </div>
                   )}
+                </td>
+                <td className="whitespace-nowrap px-4 py-3">
+                  {user.role === "ADMIN" || user.id === session.user.id ? (
+                    <span className="text-xs text-foreground/40">—</span>
+                  ) : (
+                    <DeleteUserButton userId={user.id} email={user.email} />
+                  )}
+                </td>
+                <td className="whitespace-nowrap px-4 py-3">
+                  {user.provider === "GOOGLE" ? "Google" : "Email / password"}
+                </td>
+                <td className="whitespace-nowrap px-4 py-3">
+                  {user.emailVerified ? "Yes" : "No"}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3">
                   {formatDateTime(user.createdAt)}

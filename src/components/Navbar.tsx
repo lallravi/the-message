@@ -8,20 +8,19 @@ export default async function Navbar() {
   const isAdmin = session?.user?.role === "ADMIN";
 
   const links = [
-    { href: "/", label: "Home" },
     { href: "/the-message", label: "The Message" },
     ...(isAdmin ? [{ href: "/admin/users", label: "Admin" }] : []),
   ];
 
   async function signOutAction() {
     "use server";
-    await signOut({ redirectTo: "/" });
+    await signOut({ redirectTo: "/sign-in" });
   }
 
   return (
     <header className="sticky top-0 z-10 border-b border-border bg-background/90 backdrop-blur">
       <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
-        <Link href="/" className="flex items-center gap-2.5">
+        <Link href="/the-message" className="flex items-center gap-2.5">
           <Image src="/eagle-logo.png" alt="" width={48} height={48} priority />
           <span className="font-display text-xl font-bold tracking-tight">
             Themessage.app

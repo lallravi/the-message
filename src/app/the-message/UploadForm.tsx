@@ -62,7 +62,7 @@ export default function UploadForm({
       // functions cap request bodies well below the size of a typical
       // sermon recording.
       const blob = await upload(file.name, file, {
-        access: "public",
+        access: "private",
         handleUploadUrl: "/api/episodes/upload-token",
         multipart: true,
       });

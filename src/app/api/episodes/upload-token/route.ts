@@ -1,10 +1,18 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { requireAdmin } from "@/lib/admin";
 
 const MAX_UPLOAD_BYTES = 500 * 1024 * 1024; // 500MB
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return NextResponse.json(
+      { error: "You are not authorized to upload episodes." },
+      { status: 403 }
+    );
+  }
+
   const body = (await request.json()) as HandleUploadBody;
 
   try {
@@ -12,8 +20,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       body,
       request,
       onBeforeGenerateToken: async () => {
-        const session = await auth();
-        if (!session?.user || session.user.role !== "ADMIN") {
+        const currentAdmin = await requireAdmin();
+        if (!currentAdmin) {
           throw new Error("You are not authorized to upload episodes.");
         }
 

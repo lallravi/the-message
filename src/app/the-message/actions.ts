@@ -1,13 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/admin";
+import {
+  createEpisodeRecord,
+  deleteEpisodeRecord,
+  updateEpisodeRecord,
+  type EpisodeMutationResult,
+} from "@/lib/episodes";
 
-export type CreateEpisodeState = {
-  error?: string;
-  success?: boolean;
-};
+export type CreateEpisodeState = EpisodeMutationResult;
 
 export async function createEpisodeAction(
   title: string,
@@ -15,41 +17,57 @@ export async function createEpisodeAction(
   audioUrl: string,
   seriesName: string
 ): Promise<CreateEpisodeState> {
-  const session = await auth();
-  if (!session?.user || session.user.role !== "ADMIN") {
+  const admin = await requireAdmin();
+  if (!admin) {
     return { error: "You are not authorized to upload episodes." };
   }
 
-  const trimmedTitle = title.trim();
-  if (!trimmedTitle || !dateValue || !audioUrl) {
-    return { error: "Title, date, and audio file are all required." };
-  }
-  const date = new Date(dateValue);
-  if (Number.isNaN(date.getTime())) {
-    return { error: "Please provide a valid date." };
-  }
-
-  const trimmedSeries = seriesName.trim();
-  let seriesId: string | undefined;
-  if (trimmedSeries) {
-    const series = await prisma.series.upsert({
-      where: { name: trimmedSeries },
-      update: {},
-      create: { name: trimmedSeries },
-    });
-    seriesId = series.id;
-  }
-
-  await prisma.episode.create({
-    data: {
-      title: trimmedTitle,
-      date,
-      audioUrl,
-      uploadedById: session.user.id,
-      seriesId,
-    },
+  const result = await createEpisodeRecord({
+    title,
+    dateValue,
+    audioUrl,
+    seriesName,
+    uploadedById: admin.id,
   });
 
-  revalidatePath("/the-message");
-  return { success: true };
+  if (result.success) {
+    revalidatePath("/the-message");
+  }
+  return result;
+}
+
+export async function updateEpisodeAction(
+  episodeId: string,
+  formData: FormData
+): Promise<EpisodeMutationResult> {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return { error: "You are not authorized to edit episodes." };
+  }
+
+  const result = await updateEpisodeRecord(episodeId, {
+    title: String(formData.get("title") ?? ""),
+    dateValue: String(formData.get("date") ?? ""),
+    seriesName: String(formData.get("series") ?? ""),
+  });
+
+  if (result.success) {
+    revalidatePath("/the-message");
+  }
+  return result;
+}
+
+export async function deleteEpisodeAction(
+  episodeId: string
+): Promise<EpisodeMutationResult> {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return { error: "You are not authorized to delete episodes." };
+  }
+
+  const result = await deleteEpisodeRecord(episodeId);
+  if (result.success) {
+    revalidatePath("/the-message");
+  }
+  return result;
 }

@@ -16,8 +16,8 @@ async function main() {
 
   if (!user) {
     console.log(
-      `No user found for ADMIN_EMAIL (${adminEmail}) yet. Sign up with this email ` +
-        `(Google or email/password) and it will be promoted to admin automatically. ` +
+      `No user found for ADMIN_EMAIL (${adminEmail}) yet. Sign in with Google ` +
+        `using this email and it will be promoted to admin automatically. ` +
         `You can also rerun "npm run db:seed" afterwards to promote it manually.`
     );
     return;

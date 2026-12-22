@@ -1,6 +1,22 @@
-import type { Episode } from "@/generated/prisma/client";
+import AudioPlayer from "@/components/AudioPlayer";
+import AdminEpisodeControls from "@/components/AdminEpisodeControls";
 
-export default function EpisodeList({ episodes }: { episodes: Episode[] }) {
+export type EpisodeListItem = {
+  id: string;
+  title: string;
+  date: Date;
+  seriesName: string | null;
+};
+
+export default function EpisodeList({
+  episodes,
+  isAdmin = false,
+  existingSeries = [],
+}: {
+  episodes: EpisodeListItem[];
+  isAdmin?: boolean;
+  existingSeries?: string[];
+}) {
   if (episodes.length === 0) {
     return (
       <p className="text-sm text-foreground/60">
@@ -26,14 +42,16 @@ export default function EpisodeList({ episodes }: { episodes: Episode[] }) {
               day: "numeric",
             })}
           </p>
-          <audio
-            controls
-            preload="none"
-            src={`/api/episodes/${episode.id}/audio`}
-            className="mt-3 w-full"
-          >
-            Your browser does not support the audio element.
-          </audio>
+          <AudioPlayer episodeId={episode.id} />
+          {isAdmin && (
+            <AdminEpisodeControls
+              episodeId={episode.id}
+              title={episode.title}
+              date={episode.date.toISOString().slice(0, 10)}
+              seriesName={episode.seriesName ?? ""}
+              existingSeries={existingSeries}
+            />
+          )}
         </li>
       ))}
     </ul>

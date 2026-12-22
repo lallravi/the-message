@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, Lora, Playfair_Display } from "next/font/google";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import { auth } from "@/auth";
 import "./globals.css";
 
 const bodyFont = Inter({
@@ -20,25 +21,39 @@ const displayFont = Playfair_Display({
 });
 
 export const metadata: Metadata = {
-  title: "Themessage.app | The Message of the Hour",
-  description:
-    "Themessage.app — earnestly contending for the faith which was once delivered unto the saints.",
+  title: "Sign in",
+  description: "Sign in",
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    noarchive: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+      noarchive: true,
+    },
+  },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const session = await auth();
+  const signedIn = Boolean(session?.user);
+
   return (
     <html
       lang="en"
       className={`${bodyFont.variable} ${scriptureFont.variable} ${displayFont.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
-        <Navbar />
+        {signedIn && <Navbar />}
         <main className="flex-1">{children}</main>
-        <Footer />
+        {signedIn && <Footer />}
       </body>
     </html>
   );

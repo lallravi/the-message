@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { get } from "@vercel/blob";
 import { readFile, stat } from "fs/promises";
 import path from "path";
-import { auth } from "@/auth";
+import { requireApprovedListener } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -13,30 +14,38 @@ const CONTENT_TYPES: Record<string, string> = {
   ".flac": "audio/flac",
 };
 
+const STREAM_HEADERS = {
+  "Content-Disposition": "inline",
+  "Cache-Control": "private, no-store",
+  "Accept-Ranges": "bytes",
+  "X-Content-Type-Options": "nosniff",
+};
+
 function contentTypeFor(filename: string) {
   return CONTENT_TYPES[path.extname(filename).toLowerCase()] ?? "application/octet-stream";
+}
+
+function isPrivateBlobUrl(url: string) {
+  return url.includes(".private.blob.vercel-storage.com");
+}
+
+function applyStreamHeaders(headers: Headers, fallbackType: string) {
+  headers.set("Content-Disposition", STREAM_HEADERS["Content-Disposition"]);
+  headers.set("Cache-Control", STREAM_HEADERS["Cache-Control"]);
+  headers.set("Accept-Ranges", STREAM_HEADERS["Accept-Ranges"]);
+  headers.set("X-Content-Type-Options", STREAM_HEADERS["X-Content-Type-Options"]);
+  if (!headers.get("content-type")) {
+    headers.set("Content-Type", fallbackType);
+  }
 }
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // Never expose the underlying storage URL to the client — only signed-in
-  // users may stream audio, and they always go through this app-controlled
-  // endpoint rather than a directly shareable link.
-  const session = await auth();
-  if (!session?.user) {
+  const listener = await requireApprovedListener();
+  if (!listener) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  // Re-check approval fresh from the database — being logged in is not
-  // enough; an admin must have explicitly approved this account.
-  const requester = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true, approved: true },
-  });
-  if (!requester || (requester.role !== "ADMIN" && !requester.approved)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
 
   const { id } = await params;
@@ -47,7 +56,6 @@ export async function GET(
 
   const range = request.headers.get("range") ?? undefined;
 
-  // Local dev fallback: file lives under /public/uploads.
   if (episode.audioUrl.startsWith("/uploads/")) {
     const filePath = path.join(process.cwd(), "public", episode.audioUrl);
     const { size } = await stat(filePath);
@@ -63,10 +71,10 @@ export async function GET(
       return new NextResponse(new Uint8Array(chunk), {
         status: 206,
         headers: {
+          ...STREAM_HEADERS,
           "Content-Type": contentType,
           "Content-Length": String(chunk.length),
           "Content-Range": `bytes ${start}-${end}/${size}`,
-          "Accept-Ranges": "bytes",
         },
       });
     }
@@ -74,19 +82,42 @@ export async function GET(
     const buffer = await readFile(filePath);
     return new NextResponse(new Uint8Array(buffer), {
       headers: {
+        ...STREAM_HEADERS,
         "Content-Type": contentType,
         "Content-Length": String(size),
-        "Accept-Ranges": "bytes",
       },
     });
   }
 
-  // Production: proxy the request to Blob storage server-side, forwarding
-  // Range so the audio player can still seek, without ever handing the
-  // client the actual Blob URL.
-  const upstream = await fetch(episode.audioUrl, {
-    headers: range ? { range } : undefined,
-  });
+  if (isPrivateBlobUrl(episode.audioUrl)) {
+    const blob = await get(episode.audioUrl, {
+      access: "private",
+      headers: range ? { Range: range } : undefined,
+    });
+
+    if (!blob || blob.statusCode !== 200 || !blob.stream) {
+      return NextResponse.json({ error: "Failed to load audio" }, { status: 502 });
+    }
+
+    const headers = new Headers();
+    blob.headers.forEach((value, key) => {
+      headers.set(key, value);
+    });
+    applyStreamHeaders(headers, blob.blob.contentType || contentTypeFor(episode.audioUrl));
+    headers.delete("content-disposition");
+    headers.set("Content-Disposition", "inline");
+
+    const status = range && headers.get("content-range") ? 206 : 200;
+    return new NextResponse(blob.stream, { status, headers });
+  }
+
+  const upstreamHeaders: HeadersInit = {};
+  if (range) upstreamHeaders.range = range;
+  if (process.env.BLOB_READ_WRITE_TOKEN) {
+    upstreamHeaders.authorization = `Bearer ${process.env.BLOB_READ_WRITE_TOKEN}`;
+  }
+
+  const upstream = await fetch(episode.audioUrl, { headers: upstreamHeaders });
 
   if (!upstream.ok && upstream.status !== 206) {
     return NextResponse.json({ error: "Failed to load audio" }, { status: 502 });
@@ -103,9 +134,7 @@ export async function GET(
     const value = upstream.headers.get(key);
     if (value) headers.set(key, value);
   }
-  if (!headers.get("content-type")) {
-    headers.set("content-type", contentTypeFor(episode.audioUrl));
-  }
+  applyStreamHeaders(headers, contentTypeFor(episode.audioUrl));
 
   return new NextResponse(upstream.body, {
     status: upstream.status,
