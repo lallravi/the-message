@@ -39,9 +39,9 @@ export default function HomePage() {
           <div className="mt-10 flex flex-col items-end justify-end gap-4 sm:flex-row">
             <Link
               href="/sign-in"
-              className="order-2 rounded-full border border-white/30 px-8 py-3 text-sm font-semibold text-white/90 transition hover:bg-white/10 sm:order-1"
+              className="order-2 whitespace-nowrap rounded-full border border-white/30 px-8 py-3 text-sm font-semibold text-white/90 transition hover:bg-white/10 sm:order-1"
             >
-              Sign In
+              Members Only Sign In
             </Link>
             <Link
               href="/the-message"

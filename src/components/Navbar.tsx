@@ -53,7 +53,7 @@ export default async function Navbar() {
               href="/sign-in"
               className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:opacity-90"
             >
-              Sign in
+              Members Only Sign In
             </Link>
           )}
         </nav>

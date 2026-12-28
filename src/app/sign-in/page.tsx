@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import SignInForm from "./SignInForm";
 
 export const metadata: Metadata = {
-  title: "Sign in",
+  title: "Members Only Sign In",
   description: "Sign in with the email and password issued by the admin.",
 };
 
@@ -18,7 +18,7 @@ export default async function SignInPage({
   return (
     <div className="mx-auto flex max-w-md flex-col px-4 py-16 sm:px-6">
       <h1 className="font-serif text-3xl font-bold text-foreground">
-        Sign in
+        Members Only Sign In
       </h1>
       <p className="mt-2 text-sm text-foreground/70">
         Sign in with the email and password given to you by the admin.
