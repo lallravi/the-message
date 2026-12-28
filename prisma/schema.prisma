@@ -20,6 +20,15 @@ enum AuthProvider {
   CREDENTIALS
 }
 
+enum AccessOutcome {
+  SUCCESS
+  PENDING_DEVICE
+  BLOCKED_VPN
+  BLOCKED_NEW_DEVICE
+  BLOCKED_REVOKED
+  INVALID_PASSWORD
+}
+
 model User {
   id            String    @id @default(cuid())
   name          String?
@@ -37,10 +46,21 @@ model User {
   // Incremented whenever an admin sets a new password so existing JWT
   // sessions issued with the old password stop working immediately.
   sessionVersion Int      @default(0)
+  // Immediate account lock. Distinct from sermon `approved`: a revoked
+  // member cannot sign in at all until the admin restores access.
+  accessRevoked Boolean   @default(false)
+  approvedDeviceTokenHash String?
+  approvedDeviceUserAgent String?
+  approvedDeviceIp        String?
+  approvedDeviceCity      String?
+  approvedDeviceCountry   String?
+  approvedDeviceAt        DateTime?
 
   accounts      Account[]
   sessions      Session[]
   loginEvents   LoginEvent[]
+  pendingDevices PendingDevice[]
+  accessLogs    AccessLog[]
   episodes      Episode[]
 }
 
@@ -103,6 +123,45 @@ model LoginEvent {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
+}
+
+model PendingDevice {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String
+  ipAddress String?
+  city      String?
+  region    String?
+  country   String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AccessLog {
+  id             String        @id @default(cuid())
+  timestamp      DateTime      @default(now())
+  userId         String?
+  email          String?
+  name           String?
+  ipAddress      String?
+  city           String?
+  region         String?
+  country        String?
+  userAgent      String?
+  deviceLabel    String?
+  isVpn          Boolean       @default(false)
+  vpnCheckStatus String?
+  outcome        AccessOutcome
+  reason         String?
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([timestamp])
   @@index([userId])
 }
 

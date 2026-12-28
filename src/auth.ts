@@ -2,13 +2,26 @@ import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import type { Adapter, AdapterUser } from "next-auth/adapters";
-import bcrypt from "bcryptjs";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import authConfig from "@/auth.config";
+import { evaluateCredentialsSignIn } from "@/lib/sign-in-guard";
+import { deviceTokenMatches, readDeviceToken } from "@/lib/device";
 
 class EmailNotVerifiedError extends CredentialsSignin {
   code = "email_not_verified";
+}
+
+class PendingDeviceError extends CredentialsSignin {
+  code = "pending_device";
+}
+
+class VpnBlockedError extends CredentialsSignin {
+  code = "vpn_blocked";
+}
+
+class AccessRevokedError extends CredentialsSignin {
+  code = "access_revoked";
 }
 
 function normalizeEmail(email: string | null | undefined) {
@@ -53,28 +66,28 @@ const nextAuth = NextAuth({
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
-        const email = normalizeEmail(credentials?.email as string | undefined);
-        const password = credentials?.password as string | undefined;
-        if (!email || !password) return null;
+        const result = await evaluateCredentialsSignIn(
+          credentials?.email as string | undefined,
+          credentials?.password as string | undefined
+        );
 
-        const user = await prisma.user.findUnique({ where: { email } });
-        if (!user || !user.passwordHash) return null;
-
-        const valid = await bcrypt.compare(password, user.passwordHash);
-        if (!valid) return null;
-
-        if (!user.emailVerified) {
-          throw new EmailNotVerifiedError();
+        if (!result.ok) {
+          if (result.code === "email_not_verified") {
+            throw new EmailNotVerifiedError();
+          }
+          if (result.code === "pending_device") {
+            throw new PendingDeviceError();
+          }
+          if (result.code === "vpn_blocked") {
+            throw new VpnBlockedError();
+          }
+          if (result.code === "access_revoked") {
+            throw new AccessRevokedError();
+          }
+          return null;
         }
 
-        return {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          image: user.image,
-          role: user.role,
-          sessionVersion: user.sessionVersion,
-        };
+        return result.user;
       },
     }),
   ],
@@ -101,8 +114,6 @@ const nextAuth = NextAuth({
           hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ??
           hdrs.get("x-real-ip") ??
           null;
-        // Vercel's edge network attaches these on every production request;
-        // they're absent in local dev, so city/region/country stay null there.
         const rawCity = hdrs.get("x-vercel-ip-city");
         city = rawCity ? decodeURIComponent(rawCity) : null;
         region = hdrs.get("x-vercel-ip-country-region");
@@ -136,12 +147,25 @@ async function validateSessionUser(userId: string, sessionVersion: number) {
       image: true,
       role: true,
       approved: true,
+      accessRevoked: true,
       sessionVersion: true,
+      approvedDeviceTokenHash: true,
     },
   });
 
   if (!user || user.sessionVersion !== sessionVersion) {
     return null;
+  }
+
+  if (user.role !== "ADMIN") {
+    if (user.accessRevoked) {
+      return null;
+    }
+
+    const deviceToken = await readDeviceToken();
+    if (!deviceTokenMatches(deviceToken, user.approvedDeviceTokenHash)) {
+      return null;
+    }
   }
 
   return user;

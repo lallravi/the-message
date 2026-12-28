@@ -47,6 +47,12 @@ export default function SignInForm() {
         />
       </div>
 
+      {state.notice && (
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+          {state.notice}
+        </p>
+      )}
+
       {state.error && (
         <p className="text-sm text-red-700" role="alert">
           {state.error}

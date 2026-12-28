@@ -148,3 +148,119 @@ export async function deleteUserAction(userId: string) {
 
   revalidatePath("/admin/users");
 }
+
+async function requireMemberUser(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, role: true },
+  });
+  if (!user) {
+    throw new Error("User not found.");
+  }
+  if (user.role === "ADMIN") {
+    throw new Error("Admin accounts cannot be changed this way.");
+  }
+  return user;
+}
+
+export async function revokeUserAccessAction(userId: string) {
+  const admin = await requireAdmin();
+  if (!admin) {
+    throw new Error("Not authorized.");
+  }
+
+  await requireMemberUser(userId);
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      accessRevoked: true,
+      approved: false,
+      sessionVersion: { increment: 1 },
+    },
+  });
+  revalidatePath("/admin/users");
+}
+
+export async function restoreUserAccessAction(userId: string) {
+  const admin = await requireAdmin();
+  if (!admin) {
+    throw new Error("Not authorized.");
+  }
+
+  await requireMemberUser(userId);
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      accessRevoked: false,
+      approved: true,
+    },
+  });
+  revalidatePath("/admin/users");
+}
+
+export async function approvePendingDeviceAction(userId: string) {
+  const admin = await requireAdmin();
+  if (!admin) {
+    throw new Error("Not authorized.");
+  }
+
+  await requireMemberUser(userId);
+  const pending = await prisma.pendingDevice.findFirst({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!pending) {
+    throw new Error("No pending device request.");
+  }
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: {
+        approvedDeviceTokenHash: pending.tokenHash,
+        approvedDeviceUserAgent: pending.userAgent,
+        approvedDeviceIp: pending.ipAddress,
+        approvedDeviceCity: pending.city,
+        approvedDeviceCountry: pending.country,
+        approvedDeviceAt: new Date(),
+        sessionVersion: { increment: 1 },
+      },
+    }),
+    prisma.pendingDevice.deleteMany({ where: { userId } }),
+  ]);
+
+  revalidatePath("/admin/users");
+}
+
+export async function rejectPendingDeviceAction(userId: string) {
+  const admin = await requireAdmin();
+  if (!admin) {
+    throw new Error("Not authorized.");
+  }
+
+  await requireMemberUser(userId);
+  await prisma.pendingDevice.deleteMany({ where: { userId } });
+  revalidatePath("/admin/users");
+}
+
+export async function resetApprovedDeviceAction(userId: string) {
+  const admin = await requireAdmin();
+  if (!admin) {
+    throw new Error("Not authorized.");
+  }
+
+  await requireMemberUser(userId);
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      approvedDeviceTokenHash: null,
+      approvedDeviceUserAgent: null,
+      approvedDeviceIp: null,
+      approvedDeviceCity: null,
+      approvedDeviceCountry: null,
+      approvedDeviceAt: null,
+      sessionVersion: { increment: 1 },
+    },
+  });
+  revalidatePath("/admin/users");
+}

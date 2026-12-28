@@ -97,4 +97,4 @@ See `.env.example` for the full list and inline notes.
 - `/` — public home page with a Sign In option
 - `/sign-in` — email and password form; no public sign-up and no Google sign-in
 - `/the-message` — gated podcast list + streaming player; only admins can upload, edit, or delete sermons
-- `/admin/users` — admin-only user table, create-user form, set-password controls, delete button, and login history
+- `/admin/users` — admin-only user table, create-user form, set-password controls, revoke/restore access, device approval, delete button, and access/IP log

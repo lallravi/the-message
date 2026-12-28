@@ -1,5 +1,6 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { deviceTokenMatches, readDeviceToken } from "@/lib/device";
 
 export async function requireAdmin() {
   const session = await auth();
@@ -37,16 +38,25 @@ export async function requireApprovedListener() {
       id: true,
       role: true,
       approved: true,
+      accessRevoked: true,
       sessionVersion: true,
+      approvedDeviceTokenHash: true,
     },
   });
 
   if (
     !user ||
     user.sessionVersion !== (session.user.sessionVersion ?? 0) ||
-    (user.role !== "ADMIN" && !user.approved)
+    (user.role !== "ADMIN" && (!user.approved || user.accessRevoked))
   ) {
     return null;
+  }
+
+  if (user.role !== "ADMIN") {
+    const deviceToken = await readDeviceToken();
+    if (!deviceTokenMatches(deviceToken, user.approvedDeviceTokenHash)) {
+      return null;
+    }
   }
 
   return user;
