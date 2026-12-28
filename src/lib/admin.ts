@@ -8,13 +8,17 @@ export async function requireAdmin() {
   }
 
   // Re-check the role from the database so a stale JWT cannot keep
-  // admin privileges after a role change.
+  // admin privileges after a role change, deletion, or password reset.
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, email: true, role: true },
+    select: { id: true, email: true, role: true, sessionVersion: true },
   });
 
-  if (!user || user.role !== "ADMIN") {
+  if (
+    !user ||
+    user.role !== "ADMIN" ||
+    user.sessionVersion !== (session.user.sessionVersion ?? 0)
+  ) {
     return null;
   }
 
@@ -29,10 +33,19 @@ export async function requireApprovedListener() {
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, role: true, approved: true },
+    select: {
+      id: true,
+      role: true,
+      approved: true,
+      sessionVersion: true,
+    },
   });
 
-  if (!user || (user.role !== "ADMIN" && !user.approved)) {
+  if (
+    !user ||
+    user.sessionVersion !== (session.user.sessionVersion ?? 0) ||
+    (user.role !== "ADMIN" && !user.approved)
+  ) {
     return null;
   }
 

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { setUserApprovalAction } from "./actions";
 import CreateUserForm from "./CreateUserForm";
 import DeleteUserButton from "./DeleteUserButton";
+import SetPasswordForm from "./SetPasswordForm";
 
 export const metadata: Metadata = {
   title: "Users",
@@ -55,7 +56,8 @@ export default async function AdminUsersPage() {
         Users
       </h1>
       <p className="mt-2 text-sm text-foreground/70">
-        Family accounts and their login activity. Public sign-up is disabled.
+        Create family logins, set passwords, and review login activity. Public
+        sign-up is disabled.
       </p>
 
       <CreateUserForm />
@@ -119,12 +121,15 @@ export default async function AdminUsersPage() {
                     </div>
                   )}
                 </td>
-                <td className="whitespace-nowrap px-4 py-3">
-                  {user.role === "ADMIN" || user.id === session.user.id ? (
-                    <span className="text-xs text-foreground/40">—</span>
-                  ) : (
-                    <DeleteUserButton userId={user.id} email={user.email} />
-                  )}
+                <td className="px-4 py-3">
+                  <div className="flex flex-col items-start gap-2">
+                    <SetPasswordForm userId={user.id} email={user.email} />
+                    {user.role === "ADMIN" || user.id === session.user.id ? (
+                      <span className="text-xs text-foreground/40">—</span>
+                    ) : (
+                      <DeleteUserButton userId={user.id} email={user.email} />
+                    )}
+                  </div>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3">
                   {user.provider === "GOOGLE" ? "Google" : "Email / password"}

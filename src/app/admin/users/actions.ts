@@ -80,6 +80,57 @@ export async function createUserAction(
   };
 }
 
+export type SetPasswordState = {
+  error?: string;
+  success?: string;
+  email?: string;
+  password?: string;
+};
+
+export async function setUserPasswordAction(
+  userId: string,
+  _prevState: SetPasswordState,
+  formData: FormData
+): Promise<SetPasswordState> {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return { error: "Not authorized." };
+  }
+
+  const password = String(formData.get("password") ?? "");
+  if (password.length < 8) {
+    return { error: "Password must be at least 8 characters." };
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, email: true },
+  });
+  if (!user) {
+    return { error: "User not found." };
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      passwordHash,
+      provider: "CREDENTIALS",
+      emailVerified: new Date(),
+      sessionVersion: { increment: 1 },
+    },
+  });
+
+  revalidatePath("/admin/users");
+
+  return {
+    success: "Password updated. Share the new password so they can sign in.",
+    email: user.email,
+    password,
+  };
+}
+
 export async function deleteUserAction(userId: string) {
   const admin = await requireAdmin();
   if (!admin) {
