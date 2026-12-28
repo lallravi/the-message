@@ -1,13 +1,15 @@
 # The Message
 
 A private Next.js (App Router) website for "The Message" church, with a
-gated podcast page and an admin dashboard. Public sign-up is disabled;
-the admin creates member accounts from `/admin/users`.
+gated podcast page and an admin dashboard. Visitors can see the home page
+and a Sign In button. Public sign-up is disabled; the admin creates member
+accounts from `/admin/users`. Only admin-issued email and password
+credentials can sign in.
 
 ## Stack
 
 - Next.js 16 (App Router) + TypeScript + Tailwind CSS
-- Auth.js (NextAuth v5) — Google OAuth + email/password (Credentials, bcrypt)
+- Auth.js (NextAuth v5) — email/password (Credentials, bcrypt)
 - Prisma + Postgres
 - Resend for verification emails (falls back to logging the link to the
   console if `RESEND_API_KEY` is not set — handy for local dev)
@@ -24,28 +26,30 @@ the admin creates member accounts from `/admin/users`.
    ```bash
    DATABASE_URL="<your Neon connection string>"
    ADMIN_EMAIL="you@example.com"
+   ADMIN_PASSWORD="choose-a-strong-password"
    ```
    (`AUTH_SECRET` is already generated for you.)
 3. Install and migrate:
    ```bash
    npm install
    npm run db:migrate
+   npm run db:seed
    npm run dev
    ```
 4. Visit http://localhost:3000.
 
 ### Becoming the admin
 
-The **first Google sign-in** with the address in `ADMIN_EMAIL` creates
-and promotes that account to `role: ADMIN`. Public sign-up is disabled,
-so other members must be created by the admin. If you set `ADMIN_EMAIL`
-after the account already exists, run `npm run db:seed` to promote it.
+Set `ADMIN_EMAIL` and `ADMIN_PASSWORD`, then run `npm run db:seed`. That
+creates or updates the admin account with a password. Public sign-up is
+disabled, so other members must be created by the admin from
+`/admin/users`. Google sign-in is disabled.
 
 ### Email verification in local dev
 
-With no `RESEND_API_KEY` set, verification links are printed to the
-terminal running `npm run dev` instead of being emailed — copy the link
-from the console into your browser to verify an account.
+Admin-created accounts are marked verified immediately. If an older
+account still needs verification and `RESEND_API_KEY` is not set,
+verification links are printed to the terminal running `npm run dev`.
 
 ### Browsing the database
 
@@ -70,22 +74,19 @@ Opens Prisma Studio at http://localhost:5555 so you can inspect/edit
    keys as `.env.example`:
    - `DATABASE_URL`
    - `AUTH_SECRET`
-   - `NEXTAUTH_URL` → your production URL, e.g. `https://themessage.church`
-   - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (optional, see below)
+   - `NEXTAUTH_URL` → your production URL, e.g. `https://messageofhour.app`
    - `RESEND_API_KEY` / `EMAIL_FROM` (required for real verification emails)
    - `ADMIN_EMAIL`
    - `BLOB_READ_WRITE_TOKEN`
-6. **Google OAuth redirect URI**: in the
-   [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
-   add `https://<your-domain>/api/auth/callback/google` as an authorized
-   redirect URI (alongside the localhost one).
-7. **Apply the database schema** to production before or right after the
-   first deploy:
+6. **Give the admin a password** if the existing admin account was created
+   with Google and has no password yet:
    ```bash
-   DATABASE_URL="<production connection string>" npx prisma migrate deploy
+   DATABASE_URL="<production connection string>" ADMIN_EMAIL="you@example.com" ADMIN_PASSWORD="choose-a-strong-password" npm run db:seed
    ```
-8. **Deploy.** Vercel builds and hosts it; visit the assigned URL (or your
-   custom domain once attached in Vercel's Domains settings).
+7. **Deploy.** Vercel builds and hosts it. When `DATABASE_URL` is set,
+   `npm run build` runs `prisma migrate deploy` before `next build`, so
+   production schema changes are applied automatically. Visit the assigned
+   URL (or your custom domain once attached in Vercel's Domains settings).
 
 ## Environment variables
 
@@ -93,7 +94,7 @@ See `.env.example` for the full list and inline notes.
 
 ## Pages
 
-- `/` — redirects signed-in users to `/the-message`; visitors are sent to `/sign-in`
-- `/sign-in` — the only public page (plain sign-in form)
+- `/` — public home page with a Sign In option
+- `/sign-in` — email and password form; no public sign-up and no Google sign-in
 - `/the-message` — gated podcast list + streaming player; only admins can upload, edit, or delete sermons
-- `/admin/users` — admin-only user table, create-user form, delete button, and login history
+- `/admin/users` — admin-only user table, create-user form, set-password controls, revoke/restore access, device approval, delete button, and access/IP log

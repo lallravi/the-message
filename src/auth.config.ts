@@ -1,8 +1,8 @@
 import type { NextAuthConfig } from "next-auth";
 
 const PUBLIC_PAGE_PATHS = new Set([
+  "/",
   "/sign-in",
-  "/reset-password",
   "/robots.txt",
 ]);
 
@@ -22,12 +22,15 @@ export default {
     signIn: "/sign-in",
   },
   session: { strategy: "jwt" },
+  trustHost: true,
   providers: [],
   callbacks: {
     jwt({ token, user }) {
       if (user) {
         token.id = user.id as string;
         token.role = (user as { role?: string }).role ?? "USER";
+        token.sessionVersion =
+          (user as { sessionVersion?: number }).sessionVersion ?? 0;
       }
       return token;
     },
@@ -35,6 +38,7 @@ export default {
       if (session.user) {
         session.user.id = token.id as string;
         session.user.role = (token.role as string) ?? "USER";
+        session.user.sessionVersion = (token.sessionVersion as number) ?? 0;
       }
       return session;
     },
@@ -44,7 +48,7 @@ export default {
       const role = auth?.user?.role;
 
       if (isPublicPath(path)) {
-        if (isLoggedIn && (path === "/sign-in" || path === "/sign-up")) {
+        if (isLoggedIn && path === "/sign-in") {
           return Response.redirect(new URL("/the-message", request.nextUrl));
         }
         return true;
@@ -54,7 +58,9 @@ export default {
         path === "/sign-up" ||
         path.startsWith("/sign-up/") ||
         path === "/forgot-password" ||
-        path.startsWith("/forgot-password/")
+        path.startsWith("/forgot-password/") ||
+        path === "/reset-password" ||
+        path.startsWith("/reset-password/")
       ) {
         return Response.redirect(new URL("/sign-in", request.nextUrl));
       }
@@ -71,10 +77,6 @@ export default {
           return Response.json({ error: "Unauthorized" }, { status: 401 });
         }
         return Response.redirect(new URL("/sign-in", request.nextUrl));
-      }
-
-      if (path === "/") {
-        return Response.redirect(new URL("/the-message", request.nextUrl));
       }
 
       if (path.startsWith("/admin") || path.startsWith("/api/admin")) {

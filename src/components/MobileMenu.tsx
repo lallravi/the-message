@@ -78,7 +78,7 @@ export default function MobileMenu({
                 onClick={() => setOpen(false)}
                 className="rounded-md px-3 py-2 text-base font-medium text-accent hover:bg-muted"
               >
-                Sign in
+                Members Only Sign In
               </Link>
             )}
           </nav>

@@ -1,24 +1,31 @@
 import NextAuth, { CredentialsSignin } from "next-auth";
-import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import type { Adapter, AdapterUser } from "next-auth/adapters";
-import bcrypt from "bcryptjs";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import authConfig from "@/auth.config";
+import { evaluateCredentialsSignIn } from "@/lib/sign-in-guard";
+import { deviceTokenMatches, readDeviceToken } from "@/lib/device";
 
 class EmailNotVerifiedError extends CredentialsSignin {
   code = "email_not_verified";
 }
 
-function normalizeEmail(email: string | null | undefined) {
-  return email?.trim().toLowerCase() ?? "";
+class PendingDeviceError extends CredentialsSignin {
+  code = "pending_device";
 }
 
-function isBootstrapAdminEmail(email: string) {
-  const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
-  return Boolean(adminEmail && email === adminEmail);
+class VpnBlockedError extends CredentialsSignin {
+  code = "vpn_blocked";
+}
+
+class AccessRevokedError extends CredentialsSignin {
+  code = "access_revoked";
+}
+
+function normalizeEmail(email: string | null | undefined) {
+  return email?.trim().toLowerCase() ?? "";
 }
 
 async function findUserByEmail(email: string) {
@@ -41,45 +48,17 @@ function createPrivateAdapter(): Adapter {
         return existing as AdapterUser;
       }
 
-      // Public sign-up is disabled. The only account that may be created
-      // automatically is the bootstrap admin identified by ADMIN_EMAIL.
-      if (!isBootstrapAdminEmail(email)) {
-        throw new Error("Public registration is disabled.");
-      }
-
-      return adapter.createUser!({
-        ...data,
-        email,
-      });
+      // Public sign-up is disabled. Accounts are created only by the admin.
+      throw new Error("Public registration is disabled.");
     },
   };
 }
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+const nextAuth = NextAuth({
   ...authConfig,
   adapter: createPrivateAdapter(),
   trustHost: true,
   providers: [
-    Google({
-      clientId: process.env.GOOGLE_CLIENT_ID,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-      // Family members are pre-created by the admin with an email address
-      // and no Google account row yet. Linking is safe here because
-      // sign-in is already restricted to emails that exist in the database.
-      allowDangerousEmailAccountLinking: true,
-      profile(profile) {
-        return {
-          id: profile.sub,
-          name: profile.name,
-          email: profile.email,
-          image: profile.picture,
-          // Google has already verified this email address for us.
-          emailVerified: profile.email_verified ? new Date() : null,
-          role: "USER" as const,
-          provider: "GOOGLE" as const,
-        };
-      },
-    }),
     Credentials({
       name: "Email and password",
       credentials: {
@@ -87,58 +66,39 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
-        const email = normalizeEmail(credentials?.email as string | undefined);
-        const password = credentials?.password as string | undefined;
-        if (!email || !password) return null;
+        const result = await evaluateCredentialsSignIn(
+          credentials?.email as string | undefined,
+          credentials?.password as string | undefined
+        );
 
-        const user = await prisma.user.findUnique({ where: { email } });
-        if (!user || !user.passwordHash) return null;
-
-        const valid = await bcrypt.compare(password, user.passwordHash);
-        if (!valid) return null;
-
-        if (!user.emailVerified) {
-          throw new EmailNotVerifiedError();
+        if (!result.ok) {
+          if (result.code === "email_not_verified") {
+            throw new EmailNotVerifiedError();
+          }
+          if (result.code === "pending_device") {
+            throw new PendingDeviceError();
+          }
+          if (result.code === "vpn_blocked") {
+            throw new VpnBlockedError();
+          }
+          if (result.code === "access_revoked") {
+            throw new AccessRevokedError();
+          }
+          return null;
         }
 
-        return {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          image: user.image,
-          role: user.role,
-        };
+        return result.user;
       },
     }),
   ],
   callbacks: {
     ...authConfig.callbacks,
-    async signIn({ user, account }) {
-      if (account?.provider === "google") {
-        const email = normalizeEmail(user.email);
-        if (!email) return false;
-
-        const existing = await findUserByEmail(email);
-        if (existing) return true;
-        if (isBootstrapAdminEmail(email)) return true;
-
-        return "/sign-in?error=AccessDenied";
-      }
-      return true;
+    async signIn({ account }) {
+      // Only admin-issued email/password credentials may sign in.
+      return account?.provider === "credentials";
     },
   },
   events: {
-    async createUser({ user }) {
-      // First-time provisioning of the site admin: whichever sign-in method
-      // first registers this address becomes admin.
-      const adminEmail = process.env.ADMIN_EMAIL;
-      if (adminEmail && user.email === adminEmail) {
-        await prisma.user.update({
-          where: { id: user.id },
-          data: { role: "ADMIN", provider: "GOOGLE", approved: true },
-        });
-      }
-    },
     async signIn({ user }) {
       if (!user.id) return;
 
@@ -154,8 +114,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ??
           hdrs.get("x-real-ip") ??
           null;
-        // Vercel's edge network attaches these on every production request;
-        // they're absent in local dev, so city/region/country stay null there.
         const rawCity = hdrs.get("x-vercel-ip-city");
         city = rawCity ? decodeURIComponent(rawCity) : null;
         region = hdrs.get("x-vercel-ip-country-region");
@@ -176,3 +134,73 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
   },
 });
+
+export const { handlers, signIn, signOut } = nextAuth;
+
+async function validateSessionUser(userId: string, sessionVersion: number) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      image: true,
+      role: true,
+      approved: true,
+      accessRevoked: true,
+      sessionVersion: true,
+      approvedDeviceTokenHash: true,
+    },
+  });
+
+  if (!user || user.sessionVersion !== sessionVersion) {
+    return null;
+  }
+
+  if (user.role !== "ADMIN") {
+    if (user.accessRevoked) {
+      return null;
+    }
+
+    const deviceToken = await readDeviceToken();
+    if (!deviceTokenMatches(deviceToken, user.approvedDeviceTokenHash)) {
+      return null;
+    }
+  }
+
+  return user;
+}
+
+export const auth = (async (...args: unknown[]) => {
+  const session = await (
+    nextAuth.auth as (...inner: unknown[]) => Promise<{
+      user?: {
+        id?: string;
+        role?: string;
+        sessionVersion?: number;
+        email?: string | null;
+        name?: string | null;
+        image?: string | null;
+      };
+    } | null>
+  )(...args);
+
+  if (!session?.user?.id) {
+    return null;
+  }
+
+  const user = await validateSessionUser(
+    session.user.id,
+    session.user.sessionVersion ?? 0
+  );
+  if (!user) {
+    return null;
+  }
+
+  session.user.role = user.role;
+  session.user.email = user.email;
+  session.user.name = user.name;
+  session.user.image = user.image;
+  session.user.sessionVersion = user.sessionVersion;
+  return session;
+}) as typeof nextAuth.auth;

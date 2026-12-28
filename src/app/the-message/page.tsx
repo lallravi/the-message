@@ -21,10 +21,19 @@ export default async function TheMessagePage() {
   // time after the session was issued.
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { role: true, approved: true },
+    select: {
+      role: true,
+      approved: true,
+      accessRevoked: true,
+      sessionVersion: true,
+    },
   });
 
-  if (!user) {
+  if (
+    !user ||
+    user.sessionVersion !== (session.user.sessionVersion ?? 0) ||
+    (user.role !== "ADMIN" && user.accessRevoked)
+  ) {
     redirect("/sign-in");
   }
 

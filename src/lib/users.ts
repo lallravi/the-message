@@ -22,6 +22,11 @@ export async function deleteUserAccount(userId: string) {
       where: { identifier: user.email },
     }),
     prisma.loginEvent.deleteMany({ where: { userId: user.id } }),
+    prisma.pendingDevice.deleteMany({ where: { userId: user.id } }),
+    prisma.accessLog.updateMany({
+      where: { userId: user.id },
+      data: { userId: null },
+    }),
     prisma.session.deleteMany({ where: { userId: user.id } }),
     prisma.account.deleteMany({ where: { userId: user.id } }),
     prisma.user.delete({ where: { id: user.id } }),

@@ -2,9 +2,12 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { setUserApprovalAction } from "./actions";
+import { parseDeviceLabel } from "@/lib/request-context";
 import CreateUserForm from "./CreateUserForm";
 import DeleteUserButton from "./DeleteUserButton";
+import SetPasswordForm from "./SetPasswordForm";
+import RevokeAccessButton from "./RevokeAccessButton";
+import DeviceControls from "./DeviceControls";
 
 export const metadata: Metadata = {
   title: "Users",
@@ -24,11 +27,46 @@ function formatDateTime(date: Date | null) {
 
 function formatLocation(event: {
   city: string | null;
-  region: string | null;
+  region?: string | null;
   country: string | null;
 }) {
   const parts = [event.city, event.region, event.country].filter(Boolean);
   return parts.length > 0 ? parts.join(", ") : "—";
+}
+
+function outcomeBadge(outcome: string) {
+  switch (outcome) {
+    case "SUCCESS":
+      return "rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800";
+    case "PENDING_DEVICE":
+    case "BLOCKED_NEW_DEVICE":
+      return "rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800";
+    case "BLOCKED_VPN":
+    case "BLOCKED_REVOKED":
+    case "INVALID_PASSWORD":
+      return "rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800";
+    default:
+      return "rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70";
+  }
+}
+
+function outcomeLabel(outcome: string) {
+  switch (outcome) {
+    case "SUCCESS":
+      return "Approved";
+    case "PENDING_DEVICE":
+      return "Pending Device";
+    case "BLOCKED_NEW_DEVICE":
+      return "Pending Device";
+    case "BLOCKED_VPN":
+      return "Blocked VPN";
+    case "BLOCKED_REVOKED":
+      return "Revoked";
+    case "INVALID_PASSWORD":
+      return "Invalid password";
+    default:
+      return outcome;
+  }
 }
 
 export default async function AdminUsersPage() {
@@ -40,22 +78,27 @@ export default async function AdminUsersPage() {
     redirect("/");
   }
 
-  const [users, loginEvents] = await Promise.all([
-    prisma.user.findMany({ orderBy: { createdAt: "desc" } }),
-    prisma.loginEvent.findMany({
+  const [users, accessLogs] = await Promise.all([
+    prisma.user.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        pendingDevices: { orderBy: { createdAt: "desc" }, take: 1 },
+      },
+    }),
+    prisma.accessLog.findMany({
       orderBy: { timestamp: "desc" },
       take: 100,
-      include: { user: { select: { email: true, name: true } } },
     }),
   ]);
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-16 sm:px-6">
+    <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
       <h1 className="font-serif text-3xl font-bold text-foreground">
         Users
       </h1>
       <p className="mt-2 text-sm text-foreground/70">
-        Family accounts and their login activity. Public sign-up is disabled.
+        Create family logins, approve devices, revoke access, and review IP
+        activity. Public sign-up is disabled.
       </p>
 
       <CreateUserForm />
@@ -66,89 +109,123 @@ export default async function AdminUsersPage() {
             <tr>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Name</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Email</th>
-              <th className="px-4 py-3 text-left font-medium text-foreground/70">Sermon access</th>
+              <th className="px-4 py-3 text-left font-medium text-foreground/70">Access</th>
+              <th className="px-4 py-3 text-left font-medium text-foreground/70">Approved device</th>
+              <th className="px-4 py-3 text-left font-medium text-foreground/70">Pending device</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Actions</th>
-              <th className="px-4 py-3 text-left font-medium text-foreground/70">Sign-up method</th>
-              <th className="px-4 py-3 text-left font-medium text-foreground/70">Verified</th>
-              <th className="px-4 py-3 text-left font-medium text-foreground/70">Signed up</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Last login</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {users.map((user) => (
-              <tr key={user.id}>
-                <td className="whitespace-nowrap px-4 py-3">
-                  {user.name ?? "—"}
-                  {user.role === "ADMIN" && (
-                    <span className="ml-2 rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
-                      Admin
-                    </span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3">{user.email}</td>
-                <td className="whitespace-nowrap px-4 py-3">
-                  {user.role === "ADMIN" ? (
-                    <span className="rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
-                      Admin
-                    </span>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={
-                          user.approved
-                            ? "rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800"
-                            : "rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
-                        }
-                      >
-                        {user.approved ? "Approved" : "Pending"}
+            {users.map((user) => {
+              const pending = user.pendingDevices[0];
+              return (
+                <tr key={user.id}>
+                  <td className="whitespace-nowrap px-4 py-3">
+                    {user.name ?? "—"}
+                    {user.role === "ADMIN" && (
+                      <span className="ml-2 rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+                        Admin
                       </span>
-                      <form
-                        action={setUserApprovalAction.bind(
-                          null,
-                          user.id,
-                          !user.approved
-                        )}
-                      >
-                        <button
-                          type="submit"
-                          className="rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-muted"
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3">{user.email}</td>
+                  <td className="px-4 py-3">
+                    {user.role === "ADMIN" ? (
+                      <span className="rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+                        Admin
+                      </span>
+                    ) : (
+                      <div className="flex flex-col items-start gap-2">
+                        <span
+                          className={
+                            user.accessRevoked
+                              ? "rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800"
+                              : user.approved
+                                ? "rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800"
+                                : "rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
+                          }
                         >
-                          {user.approved ? "Revoke" : "Approve"}
-                        </button>
-                      </form>
+                          {user.accessRevoked
+                            ? "Revoked"
+                            : user.approved
+                              ? "Approved"
+                              : "Pending"}
+                        </span>
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-foreground/80">
+                    {user.role === "ADMIN" ? (
+                      "—"
+                    ) : user.approvedDeviceTokenHash ? (
+                      <div className="space-y-1">
+                        <p>{parseDeviceLabel(user.approvedDeviceUserAgent)}</p>
+                        <p>{user.approvedDeviceIp ?? "Unknown IP"}</p>
+                        <p>
+                          {formatLocation({
+                            city: user.approvedDeviceCity,
+                            country: user.approvedDeviceCountry,
+                          })}
+                        </p>
+                        <p>{formatDateTime(user.approvedDeviceAt)}</p>
+                      </div>
+                    ) : (
+                      "None"
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-foreground/80">
+                    {pending ? (
+                      <div className="space-y-1">
+                        <p>{parseDeviceLabel(pending.userAgent)}</p>
+                        <p>{pending.ipAddress ?? "Unknown IP"}</p>
+                        <p>{formatLocation(pending)}</p>
+                        <p>{formatDateTime(pending.createdAt)}</p>
+                      </div>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-col items-start gap-2">
+                      <SetPasswordForm userId={user.id} email={user.email} />
+                      {user.role !== "ADMIN" && (
+                        <>
+                          <RevokeAccessButton
+                            userId={user.id}
+                            email={user.email}
+                            revoked={user.accessRevoked}
+                          />
+                          <DeviceControls
+                            userId={user.id}
+                            hasApprovedDevice={Boolean(user.approvedDeviceTokenHash)}
+                            hasPendingDevice={Boolean(pending)}
+                          />
+                        </>
+                      )}
+                      {user.role === "ADMIN" || user.id === session.user.id ? (
+                        <span className="text-xs text-foreground/40">—</span>
+                      ) : (
+                        <DeleteUserButton userId={user.id} email={user.email} />
+                      )}
                     </div>
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3">
-                  {user.role === "ADMIN" || user.id === session.user.id ? (
-                    <span className="text-xs text-foreground/40">—</span>
-                  ) : (
-                    <DeleteUserButton userId={user.id} email={user.email} />
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3">
-                  {user.provider === "GOOGLE" ? "Google" : "Email / password"}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3">
-                  {user.emailVerified ? "Yes" : "No"}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3">
-                  {formatDateTime(user.createdAt)}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3">
-                  {formatDateTime(user.lastLoginAt)}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3">
+                    {formatDateTime(user.lastLoginAt)}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
       <h2 className="mt-12 font-serif text-2xl font-bold text-foreground">
-        Login history
+        Access & IP Log
       </h2>
       <p className="mt-2 text-sm text-foreground/70">
-        Full login history across all users (most recent 100).
+        Member sign-in attempts, pending devices, and blocked VPN or revoked
+        access (most recent 100).
       </p>
 
       <div className="mt-6 overflow-x-auto rounded-lg border border-border">
@@ -156,17 +233,24 @@ export default async function AdminUsersPage() {
           <thead className="bg-muted/60">
             <tr>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">User</th>
+              <th className="px-4 py-3 text-left font-medium text-foreground/70">Outcome</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Timestamp</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">IP address</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Location</th>
               <th className="px-4 py-3 text-left font-medium text-foreground/70">Device / user agent</th>
+              <th className="px-4 py-3 text-left font-medium text-foreground/70">VPN check</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {loginEvents.map((event) => (
+            {accessLogs.map((event) => (
               <tr key={event.id}>
                 <td className="whitespace-nowrap px-4 py-3">
-                  {event.user.name ?? event.user.email}
+                  {event.name ?? event.email ?? "Unknown"}
+                </td>
+                <td className="whitespace-nowrap px-4 py-3">
+                  <span className={outcomeBadge(event.outcome)}>
+                    {outcomeLabel(event.outcome)}
+                  </span>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3">
                   {formatDateTime(event.timestamp)}
@@ -178,14 +262,17 @@ export default async function AdminUsersPage() {
                   {formatLocation(event)}
                 </td>
                 <td className="max-w-xs truncate px-4 py-3" title={event.userAgent ?? undefined}>
-                  {event.userAgent ?? "—"}
+                  {event.deviceLabel ?? event.userAgent ?? "—"}
+                </td>
+                <td className="whitespace-nowrap px-4 py-3">
+                  {event.isVpn ? "VPN" : event.vpnCheckStatus ?? "—"}
                 </td>
               </tr>
             ))}
-            {loginEvents.length === 0 && (
+            {accessLogs.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-6 text-center text-foreground/50">
-                  No logins recorded yet.
+                <td colSpan={7} className="px-4 py-6 text-center text-foreground/50">
+                  No access attempts recorded yet.
                 </td>
               </tr>
             )}
