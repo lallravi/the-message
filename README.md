@@ -78,18 +78,15 @@ Opens Prisma Studio at http://localhost:5555 so you can inspect/edit
    - `RESEND_API_KEY` / `EMAIL_FROM` (required for real verification emails)
    - `ADMIN_EMAIL`
    - `BLOB_READ_WRITE_TOKEN`
-6. **Apply the database schema** to production before or right after the
-   first deploy:
-   ```bash
-   DATABASE_URL="<production connection string>" npx prisma migrate deploy
-   ```
-7. **Give the admin a password** if the existing admin account was created
+6. **Give the admin a password** if the existing admin account was created
    with Google and has no password yet:
    ```bash
    DATABASE_URL="<production connection string>" ADMIN_EMAIL="you@example.com" ADMIN_PASSWORD="choose-a-strong-password" npm run db:seed
    ```
-8. **Deploy.** Vercel builds and hosts it; visit the assigned URL (or your
-   custom domain once attached in Vercel's Domains settings).
+7. **Deploy.** Vercel builds and hosts it. When `DATABASE_URL` is set,
+   `npm run build` runs `prisma migrate deploy` before `next build`, so
+   production schema changes are applied automatically. Visit the assigned
+   URL (or your custom domain once attached in Vercel's Domains settings).
 
 ## Environment variables
 
