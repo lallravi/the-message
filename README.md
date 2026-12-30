@@ -96,5 +96,9 @@ See `.env.example` for the full list and inline notes.
 
 - `/` — public home page with a Sign In option
 - `/sign-in` — email and password form; no public sign-up and no Google sign-in
+- `/pending-approval` — waiting screen after a first or new-device login, until the admin approves
 - `/the-message` — gated podcast list + streaming player; only admins can upload, edit, or delete sermons
 - `/admin/users` — admin-only user table, create-user form, set-password controls, revoke/restore access, device approval, delete button, and access/IP log
+
+Login approval emails go to `ADMIN_EMAIL` with the subject
+`messageofhour.app: login approval needed for <member name>`.

@@ -24,7 +24,7 @@ export default function DeviceControls({
               type="submit"
               className="rounded-md bg-accent px-2 py-1 text-xs font-medium text-accent-foreground hover:opacity-90"
             >
-              Approve Device
+              Approve
             </button>
           </form>
           <form action={rejectPendingDeviceAction.bind(null, userId)}>

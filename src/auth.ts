@@ -7,6 +7,10 @@ import { prisma } from "@/lib/prisma";
 import authConfig from "@/auth.config";
 import { evaluateCredentialsSignIn } from "@/lib/sign-in-guard";
 import { deviceTokenMatches, readDeviceToken } from "@/lib/device";
+import {
+  clearPendingLoginCookie,
+  readPendingLoginCookie,
+} from "@/lib/pending-login";
 
 class EmailNotVerifiedError extends CredentialsSignin {
   code = "email_not_verified";
@@ -90,12 +94,47 @@ const nextAuth = NextAuth({
         return result.user;
       },
     }),
+    Credentials({
+      id: "approved-device",
+      name: "Approved device",
+      credentials: {},
+      async authorize() {
+        const pendingUserId = await readPendingLoginCookie();
+        if (!pendingUserId) return null;
+
+        const user = await prisma.user.findUnique({
+          where: { id: pendingUserId },
+        });
+        if (!user || user.role === "ADMIN" || user.accessRevoked) {
+          return null;
+        }
+
+        const deviceToken = await readDeviceToken();
+        if (!deviceTokenMatches(deviceToken, user.approvedDeviceTokenHash)) {
+          return null;
+        }
+
+        await clearPendingLoginCookie();
+
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          image: user.image,
+          role: user.role,
+          sessionVersion: user.sessionVersion,
+        };
+      },
+    }),
   ],
   callbacks: {
     ...authConfig.callbacks,
     async signIn({ account }) {
-      // Only admin-issued email/password credentials may sign in.
-      return account?.provider === "credentials";
+      // Password login, or a pending device that the admin has now approved.
+      return (
+        account?.provider === "credentials" ||
+        account?.provider === "approved-device"
+      );
     },
   },
   events: {

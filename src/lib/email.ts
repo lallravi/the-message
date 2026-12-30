@@ -2,13 +2,28 @@ import { Resend } from "resend";
 import nodemailer from "nodemailer";
 import { prisma } from "@/lib/prisma";
 import { formatLocation, parseDeviceLabel } from "@/lib/request-context";
+import { formatHongKongTime } from "@/lib/time";
+
+export const APPROVAL_EMAIL_SUBJECT_PREFIX =
+  "messageofhour.app: login approval needed for";
+
+export function getApprovalEmailSubject(memberName: string) {
+  return `${APPROVAL_EMAIL_SUBJECT_PREFIX} ${memberName}`;
+}
+
+export function getFixedSenderAddress() {
+  return (
+    process.env.EMAIL_FROM?.trim() ||
+    "messageofhour.app <onboarding@resend.dev>"
+  );
+}
 
 const resend = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)
   : null;
 
 function getFromAddress() {
-  return process.env.EMAIL_FROM ?? "Themessage.app <onboarding@resend.dev>";
+  return getFixedSenderAddress();
 }
 
 function getSmtpTransport() {
@@ -64,6 +79,91 @@ export async function getAdminAlertEmail() {
   return admin?.email ?? null;
 }
 
+export type LoginApprovalEmailDetails = {
+  userId: string;
+  name?: string | null;
+  email?: string | null;
+  ipAddress?: string | null;
+  city?: string | null;
+  region?: string | null;
+  country?: string | null;
+  isp?: string | null;
+  asn?: string | null;
+  connectionLabel?: string | null;
+  isVpn?: boolean;
+  isProxy?: boolean;
+  isHosting?: boolean;
+  isMobileNetwork?: boolean;
+  userAgent?: string | null;
+  deviceLabel?: string | null;
+  platform?: string | null;
+  browser?: string | null;
+  comparisonNote?: string | null;
+  timestamp?: Date;
+};
+
+export async function sendLoginApprovalEmail(details: LoginApprovalEmailDetails) {
+  const to =
+    process.env.ADMIN_EMAIL?.trim().toLowerCase() ||
+    "ravilallca@gmail.com";
+  const memberName = details.name?.trim() || details.email || "member";
+  const when = formatHongKongTime(details.timestamp ?? new Date());
+  const location = formatLocation(details);
+  const device = details.deviceLabel || parseDeviceLabel(details.userAgent);
+  const siteUrl = (process.env.NEXTAUTH_URL ?? "https://messageofhour.app").replace(
+    /\/$/,
+    ""
+  );
+  const adminUrl = `${siteUrl}/admin/users?approve=${encodeURIComponent(details.userId)}`;
+  const subject = getApprovalEmailSubject(memberName);
+  const networkFlags = [
+    details.isMobileNetwork ? "mobile data" : null,
+    details.isVpn ? "VPN" : null,
+    details.isProxy ? "proxy" : null,
+    details.isHosting ? "hosting/datacenter" : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const text = [
+    `Login approval needed for ${memberName}`,
+    `Name: ${details.name ?? "Unknown"}`,
+    `Email: ${details.email ?? "unknown"}`,
+    `IP: ${details.ipAddress ?? "unknown"}`,
+    `Location: ${location}`,
+    `ISP / network: ${details.isp ?? "unknown"}${details.asn ? ` (${details.asn})` : ""}`,
+    `Connection: ${details.connectionLabel ?? "unknown"}${networkFlags ? ` [${networkFlags}]` : ""}`,
+    `Device: ${details.platform ?? "unknown"} / ${details.browser ?? "unknown"} (${device})`,
+    `Time (Hong Kong): ${when}`,
+    `Compared with previous approved logins: ${details.comparisonNote ?? "No previous approved login on record."}`,
+    `Approve (admin sign-in required): ${adminUrl}`,
+  ].join("\n");
+
+  const html = `
+    <div style="font-family: Georgia, serif; max-width: 560px; margin: 0 auto; color:#2b2420;">
+      <h2 style="color:#4b3b2a;">Login approval needed</h2>
+      <p><strong>Name:</strong> ${details.name ?? "Unknown"}</p>
+      <p><strong>Email:</strong> ${details.email ?? "unknown"}</p>
+      <p><strong>IP address:</strong> ${details.ipAddress ?? "unknown"}</p>
+      <p><strong>Location:</strong> ${location}</p>
+      <p><strong>ISP / network:</strong> ${details.isp ?? "unknown"}${details.asn ? ` (${details.asn})` : ""}</p>
+      <p><strong>Connection:</strong> ${details.connectionLabel ?? "unknown"}${networkFlags ? ` (${networkFlags})` : ""}</p>
+      <p><strong>Device:</strong> ${details.platform ?? "unknown"} · ${details.browser ?? "unknown"}</p>
+      <p><strong>Time (Hong Kong):</strong> ${when}</p>
+      <p><strong>Compared with previous approved logins:</strong> ${details.comparisonNote ?? "No previous approved login on record."}</p>
+      <p><a href="${adminUrl}" style="display:inline-block;background:#8a5a2c;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;">Review and approve this login</a></p>
+      <p style="color:#666;font-size:13px;">This link opens /admin/users and requires admin sign-in.</p>
+    </div>
+  `;
+
+  try {
+    await sendEmail(to, subject, html, text);
+    console.log(`Login approval email sent to ${to} for ${details.email ?? memberName}`);
+  } catch (error) {
+    console.error("Failed to send login approval email", error);
+  }
+}
+
 export async function sendAdminAccessAlert(details: {
   outcome: string;
   name?: string | null;
@@ -76,17 +176,21 @@ export async function sendAdminAccessAlert(details: {
   reason?: string | null;
   timestamp?: Date;
 }) {
+  if (details.outcome === "PENDING_DEVICE" || details.outcome === "BLOCKED_NEW_DEVICE") {
+    return;
+  }
+
   const to = await getAdminAlertEmail();
   if (!to) {
     console.log("[dev email] No admin email configured for access alert.");
     return;
   }
 
-  const when = (details.timestamp ?? new Date()).toISOString();
+  const when = formatHongKongTime(details.timestamp ?? new Date());
   const location = formatLocation(details);
   const device = parseDeviceLabel(details.userAgent);
-  const adminUrl = `${process.env.NEXTAUTH_URL ?? "http://localhost:3000"}/admin/users`;
-  const subject = `Themessage.app access alert: ${details.outcome}`;
+  const adminUrl = `${(process.env.NEXTAUTH_URL ?? "https://messageofhour.app").replace(/\/$/, "")}/admin/users`;
+  const subject = `messageofhour.app access alert: ${details.outcome}`;
   const text = [
     `Outcome: ${details.outcome}`,
     `Member: ${details.name ?? "Unknown"} <${details.email ?? "unknown"}>` ,

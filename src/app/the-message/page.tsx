@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import EpisodeList from "@/components/EpisodeList";
+import HardRedirect from "@/components/HardRedirect";
+import { rethrowIfNextInternal } from "@/lib/next-errors";
 import UploadForm from "./UploadForm";
 
 export const metadata: Metadata = {
@@ -11,30 +12,55 @@ export const metadata: Metadata = {
 };
 
 export default async function TheMessagePage() {
-  const session = await auth();
+  let session;
+  try {
+    session = await auth();
+  } catch (error) {
+    rethrowIfNextInternal(error);
+    console.error("Failed to read session on /the-message", error);
+    return <HardRedirect href="/sign-in" />;
+  }
+
   if (!session?.user) {
-    redirect("/sign-in");
+    return <HardRedirect href="/sign-in" />;
   }
 
   // Always re-check approval fresh from the database rather than trusting
   // the session token, since an admin may approve/revoke access at any
   // time after the session was issued.
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: {
-      role: true,
-      approved: true,
-      accessRevoked: true,
-      sessionVersion: true,
-    },
-  });
+  let user;
+  try {
+    user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        role: true,
+        approved: true,
+        accessRevoked: true,
+        sessionVersion: true,
+      },
+    });
+  } catch (error) {
+    rethrowIfNextInternal(error);
+    console.error("Failed to load member on /the-message", error);
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+        <h1 className="font-serif text-3xl font-bold text-foreground">
+          The Message
+        </h1>
+        <p className="mt-4 rounded-md bg-muted px-4 py-3 text-sm text-foreground/80">
+          The sermon library could not be loaded just now. Please refresh, or
+          go back to Members Only Sign In.
+        </p>
+      </div>
+    );
+  }
 
   if (
     !user ||
     user.sessionVersion !== (session.user.sessionVersion ?? 0) ||
     (user.role !== "ADMIN" && user.accessRevoked)
   ) {
-    redirect("/sign-in");
+    return <HardRedirect href="/sign-in" />;
   }
 
   const isApproved = user.role === "ADMIN" || user.approved;
@@ -54,13 +80,31 @@ export default async function TheMessagePage() {
     );
   }
 
-  const [episodes, seriesList] = await Promise.all([
-    prisma.episode.findMany({
-      orderBy: { date: "desc" },
-      include: { series: true },
-    }),
-    prisma.series.findMany({ orderBy: { name: "asc" } }),
-  ]);
+  let episodes;
+  let seriesList;
+  try {
+    [episodes, seriesList] = await Promise.all([
+      prisma.episode.findMany({
+        orderBy: { date: "desc" },
+        include: { series: true },
+      }),
+      prisma.series.findMany({ orderBy: { name: "asc" } }),
+    ]);
+  } catch (error) {
+    rethrowIfNextInternal(error);
+    console.error("Failed to load episodes on /the-message", error);
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+        <h1 className="font-serif text-3xl font-bold text-foreground">
+          The Message
+        </h1>
+        <p className="mt-4 rounded-md bg-muted px-4 py-3 text-sm text-foreground/80">
+          The sermon library could not be loaded just now. Please refresh and
+          try again.
+        </p>
+      </div>
+    );
+  }
 
   const standalone = episodes.filter((e) => !e.series);
   const isAdmin = user.role === "ADMIN";

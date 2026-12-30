@@ -127,15 +127,31 @@ model LoginEvent {
 }
 
 model PendingDevice {
-  id        String   @id @default(cuid())
-  userId    String
-  tokenHash String
-  ipAddress String?
-  city      String?
-  region    String?
-  country   String?
-  userAgent String?
-  createdAt DateTime @default(now())
+  id                 String   @id @default(cuid())
+  userId             String
+  tokenHash          String
+  ipAddress          String?
+  city               String?
+  region             String?
+  country            String?
+  userAgent          String?
+  isp                String?
+  asn                String?
+  networkType        String?
+  connectionLabel    String?
+  isVpn              Boolean  @default(false)
+  isProxy            Boolean  @default(false)
+  isHosting          Boolean  @default(false)
+  isMobileNetwork    Boolean  @default(false)
+  deviceLabel        String?
+  platform           String?
+  browser            String?
+  previousCountry    String?
+  previousDevice     String?
+  sameCountry        Boolean?
+  sameDeviceType     Boolean?
+  comparisonNote     String?
+  createdAt          DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

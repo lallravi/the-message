@@ -6,27 +6,35 @@ import { signIn } from "@/auth";
 export type SignInState = {
   error?: string;
   notice?: string;
+  pending?: boolean;
 };
+
+function safeCallbackUrl(value: FormDataEntryValue | null) {
+  const raw = typeof value === "string" ? value : "";
+  if (raw.startsWith("/") && !raw.startsWith("//")) {
+    return raw;
+  }
+  return "/the-message";
+}
 
 export async function credentialsSignInAction(
   _prevState: SignInState,
   formData: FormData
 ): Promise<SignInState> {
+  const redirectTo = safeCallbackUrl(formData.get("callbackUrl"));
+
   try {
     await signIn("credentials", {
       email: formData.get("email"),
       password: formData.get("password"),
-      redirectTo: "/the-message",
+      redirectTo,
     });
     return {};
   } catch (error) {
     if (error instanceof AuthError) {
       const code = (error as AuthError & { code?: string }).code;
       if (code === "pending_device") {
-        return {
-          notice:
-            "This device is pending administrator approval. The administrator has been notified.",
-        };
+        return { pending: true };
       }
       if (code === "vpn_blocked") {
         return {
