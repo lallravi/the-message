@@ -8,32 +8,30 @@ export type RequestContext = {
   country: string | null;
 };
 
+export function parseBrowser(userAgent: string | null | undefined) {
+  if (!userAgent) return "Unknown browser";
+  if (userAgent.includes("Edg/") || userAgent.includes("EdgiOS/")) return "Edge";
+  if (userAgent.includes("CriOS/") || userAgent.includes("Chrome/")) return "Chrome";
+  if (userAgent.includes("FxiOS/") || userAgent.includes("Firefox/")) return "Firefox";
+  if (userAgent.includes("Safari/")) return "Safari";
+  if (userAgent.includes("WhatsApp")) return "WhatsApp browser";
+  return "Browser";
+}
+
+export function parsePlatform(userAgent: string | null | undefined) {
+  if (!userAgent) return "Unknown device";
+  if (userAgent.includes("iPhone")) return "iPhone";
+  if (userAgent.includes("iPad")) return "iPad";
+  if (userAgent.includes("Android")) return "Android";
+  if (userAgent.includes("Mac OS X")) return "Mac";
+  if (userAgent.includes("Windows")) return "Windows";
+  if (userAgent.includes("Linux")) return "Linux";
+  return "Unknown device";
+}
+
 export function parseDeviceLabel(userAgent: string | null | undefined) {
   if (!userAgent) return "Unknown device";
-
-  const browser = userAgent.includes("Edg/")
-    ? "Edge"
-    : userAgent.includes("Chrome/")
-      ? "Chrome"
-      : userAgent.includes("Firefox/")
-        ? "Firefox"
-        : userAgent.includes("Safari/")
-          ? "Safari"
-          : "Browser";
-
-  const platform = userAgent.includes("Android")
-    ? "Android"
-    : userAgent.includes("iPhone") || userAgent.includes("iPad")
-      ? "iOS"
-      : userAgent.includes("Mac OS X")
-        ? "macOS"
-        : userAgent.includes("Windows")
-          ? "Windows"
-          : userAgent.includes("Linux")
-            ? "Linux"
-            : "Unknown OS";
-
-  return `${browser} on ${platform}`;
+  return `${parsePlatform(userAgent)} · ${parseBrowser(userAgent)}`;
 }
 
 export function isPrivateOrLocalIp(ip: string | null | undefined) {

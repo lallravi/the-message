@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import HardRedirect from "@/components/HardRedirect";
 import { prisma } from "@/lib/prisma";
 import { parseDeviceLabel } from "@/lib/request-context";
 import CreateUserForm from "./CreateUserForm";
@@ -69,14 +69,20 @@ function outcomeLabel(outcome: string) {
   }
 }
 
-export default async function AdminUsersPage() {
+export default async function AdminUsersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ approve?: string }>;
+}) {
   const session = await auth();
   if (!session?.user) {
-    redirect("/sign-in");
+    return <HardRedirect href="/sign-in?callbackUrl=/admin/users" />;
   }
   if (session.user.role !== "ADMIN") {
-    redirect("/");
+    return <HardRedirect href="/" />;
   }
+
+  const { approve } = await searchParams;
 
   const [users, accessLogs] = await Promise.all([
     prisma.user.findMany({
@@ -103,6 +109,13 @@ export default async function AdminUsersPage() {
 
       <CreateUserForm />
 
+      {users.some((user) => user.pendingDevices[0]) && (
+        <p className="mt-6 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          One or more members are waiting for device approval. Use Approve
+          Device on the pending row.
+        </p>
+      )}
+
       <div className="mt-8 overflow-x-auto rounded-lg border border-border">
         <table className="min-w-full divide-y divide-border text-sm">
           <thead className="bg-muted/60">
@@ -120,7 +133,12 @@ export default async function AdminUsersPage() {
             {users.map((user) => {
               const pending = user.pendingDevices[0];
               return (
-                <tr key={user.id}>
+                <tr
+                  key={user.id}
+                  className={
+                    approve === user.id ? "bg-amber-50" : undefined
+                  }
+                >
                   <td className="whitespace-nowrap px-4 py-3">
                     {user.name ?? "—"}
                     {user.role === "ADMIN" && (
@@ -177,9 +195,27 @@ export default async function AdminUsersPage() {
                   <td className="px-4 py-3 text-xs text-foreground/80">
                     {pending ? (
                       <div className="space-y-1">
-                        <p>{parseDeviceLabel(pending.userAgent)}</p>
+                        <p className="font-medium text-foreground">
+                          {pending.deviceLabel ?? parseDeviceLabel(pending.userAgent)}
+                        </p>
+                        <p>
+                          {pending.platform ?? "Unknown device"} ·{" "}
+                          {pending.browser ?? "Unknown browser"}
+                        </p>
                         <p>{pending.ipAddress ?? "Unknown IP"}</p>
                         <p>{formatLocation(pending)}</p>
+                        <p>ISP: {pending.isp ?? "Unknown"}</p>
+                        <p>
+                          Network: {pending.connectionLabel ?? "Unknown"}
+                          {pending.isMobileNetwork ? " · mobile data" : ""}
+                          {pending.isVpn ? " · VPN" : ""}
+                          {pending.isProxy ? " · proxy" : ""}
+                          {pending.isHosting ? " · hosting" : ""}
+                        </p>
+                        <p>
+                          {pending.comparisonNote ??
+                            "No previous approved login on record."}
+                        </p>
                         <p>{formatDateTime(pending.createdAt)}</p>
                       </div>
                     ) : (

@@ -2,9 +2,16 @@ import Link from "next/link";
 import Image from "next/image";
 import { auth, signOut } from "@/auth";
 import MobileMenu from "@/components/MobileMenu";
+import { rethrowIfNextInternal } from "@/lib/next-errors";
 
 export default async function Navbar() {
-  const session = await auth();
+  let session = null;
+  try {
+    session = await auth();
+  } catch (error) {
+    rethrowIfNextInternal(error);
+    console.error("Failed to read session in navbar", error);
+  }
   const isAdmin = session?.user?.role === "ADMIN";
 
   const links = [

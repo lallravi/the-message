@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import HardRedirect from "@/components/HardRedirect";
+import { auth } from "@/auth";
+import { rethrowIfNextInternal } from "@/lib/next-errors";
+import { readPendingLoginCookie } from "@/lib/pending-login";
 import SignInForm from "./SignInForm";
 
 export const metadata: Metadata = {
@@ -6,12 +10,47 @@ export const metadata: Metadata = {
   description: "Sign in with the email and password issued by the admin.",
 };
 
+function safeCallbackUrl(value: string | undefined) {
+  if (value && value.startsWith("/") && !value.startsWith("//")) {
+    return value;
+  }
+  return "/the-message";
+}
+
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ verified?: string; error?: string }>;
+  searchParams: Promise<{
+    verified?: string;
+    error?: string;
+    callbackUrl?: string;
+  }>;
 }) {
   const params = await searchParams;
+  const callbackUrl = safeCallbackUrl(params.callbackUrl);
+
+  let session = null;
+  try {
+    session = await auth();
+  } catch (error) {
+    rethrowIfNextInternal(error);
+    console.error("Failed to read session on /sign-in", error);
+  }
+  if (session?.user) {
+    return <HardRedirect href={callbackUrl} />;
+  }
+
+  let pendingUserId: string | null = null;
+  try {
+    pendingUserId = await readPendingLoginCookie();
+  } catch (error) {
+    rethrowIfNextInternal(error);
+    console.error("Failed to read pending login on /sign-in", error);
+  }
+  if (pendingUserId) {
+    return <HardRedirect href="/pending-approval" />;
+  }
+
   const showError =
     params.error === "invalid_token" || params.error === "AccessDenied";
 
@@ -31,7 +70,7 @@ export default async function SignInPage({
       )}
 
       <div className="mt-8">
-        <SignInForm />
+        <SignInForm callbackUrl={callbackUrl} />
       </div>
     </div>
   );

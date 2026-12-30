@@ -8,8 +8,16 @@ import {
   readDeviceToken,
   writeDeviceToken,
 } from "@/lib/device";
-import { getRequestContext } from "@/lib/request-context";
-import { checkVpnOrProxy } from "@/lib/vpn";
+import { sendLoginApprovalEmail } from "@/lib/email";
+import { lookupIpIntel } from "@/lib/ip-intel";
+import { compareWithPreviousLogins } from "@/lib/login-history";
+import { writePendingLoginCookie } from "@/lib/pending-login";
+import {
+  getRequestContext,
+  parseBrowser,
+  parseDeviceLabel,
+  parsePlatform,
+} from "@/lib/request-context";
 
 export type SignInGuardResult =
   | {
@@ -114,8 +122,8 @@ export async function evaluateCredentialsSignIn(
     };
   }
 
-  const vpn = await checkVpnOrProxy(context.ipAddress);
-  if (vpn.isVpn) {
+  const intel = await lookupIpIntel(context.ipAddress, context.userAgent);
+  if (intel.isVpn || intel.isProxy) {
     await recordAccessAttempt({
       outcome: "BLOCKED_VPN",
       userId: user.id,
@@ -123,7 +131,7 @@ export async function evaluateCredentialsSignIn(
       name: user.name,
       context,
       isVpn: true,
-      vpnCheckStatus: vpn.status,
+      vpnCheckStatus: intel.status,
       reason: "VPN or proxy connections are not allowed.",
     });
     return {
@@ -146,6 +154,16 @@ export async function evaluateCredentialsSignIn(
       await writeDeviceToken(token);
     }
 
+    const comparison = await compareWithPreviousLogins(user.id, {
+      country: context.country,
+      userAgent: context.userAgent,
+      approvedDeviceUserAgent: user.approvedDeviceUserAgent,
+      approvedDeviceCountry: user.approvedDeviceCountry,
+    });
+    const platform = parsePlatform(context.userAgent);
+    const browser = parseBrowser(context.userAgent);
+    const deviceLabel = parseDeviceLabel(context.userAgent);
+
     await prisma.pendingDevice.deleteMany({ where: { userId: user.id } });
     await prisma.pendingDevice.create({
       data: {
@@ -156,8 +174,26 @@ export async function evaluateCredentialsSignIn(
         region: context.region,
         country: context.country,
         userAgent: context.userAgent,
+        isp: intel.isp,
+        asn: intel.asn,
+        networkType: intel.networkType,
+        connectionLabel: intel.connectionLabel,
+        isVpn: intel.isVpn,
+        isProxy: intel.isProxy,
+        isHosting: intel.isHosting,
+        isMobileNetwork: intel.isMobileNetwork,
+        deviceLabel,
+        platform,
+        browser,
+        previousCountry: comparison.previousCountry,
+        previousDevice: comparison.previousDevice,
+        sameCountry: comparison.sameCountry,
+        sameDeviceType: comparison.sameDeviceType,
+        comparisonNote: comparison.comparisonNote,
       },
     });
+
+    await writePendingLoginCookie(user.id);
 
     const outcome = user.approvedDeviceTokenHash
       ? "BLOCKED_NEW_DEVICE"
@@ -170,10 +206,33 @@ export async function evaluateCredentialsSignIn(
       name: user.name,
       context,
       isVpn: false,
-      vpnCheckStatus: vpn.status,
+      vpnCheckStatus: intel.status,
       reason: user.approvedDeviceTokenHash
         ? "Sign-in attempted from a device that is not the approved device."
         : "No approved device yet.",
+      alertAdmin: false,
+    });
+
+    await sendLoginApprovalEmail({
+      userId: user.id,
+      name: user.name,
+      email: user.email,
+      ipAddress: context.ipAddress,
+      city: context.city,
+      region: context.region,
+      country: context.country,
+      isp: intel.isp,
+      asn: intel.asn,
+      connectionLabel: intel.connectionLabel,
+      isVpn: intel.isVpn,
+      isProxy: intel.isProxy,
+      isHosting: intel.isHosting,
+      isMobileNetwork: intel.isMobileNetwork,
+      userAgent: context.userAgent,
+      deviceLabel,
+      platform,
+      browser,
+      comparisonNote: comparison.comparisonNote,
     });
 
     return {
@@ -191,8 +250,8 @@ export async function evaluateCredentialsSignIn(
     name: user.name,
     context,
     isVpn: false,
-    vpnCheckStatus: vpn.status,
-    reason: `VPN check ${vpn.status.toLowerCase()}.`,
+    vpnCheckStatus: intel.status,
+    reason: `VPN check ${intel.status.toLowerCase()}.`,
   });
 
   return {

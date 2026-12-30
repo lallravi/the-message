@@ -32,7 +32,9 @@ export async function writeDeviceToken(token: string) {
   jar.set(DEVICE_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: (process.env.NEXTAUTH_URL ?? "").startsWith("https://"),
+    secure:
+      process.env.NODE_ENV === "production" ||
+      (process.env.NEXTAUTH_URL ?? "").startsWith("https://"),
     path: "/",
     maxAge: 60 * 60 * 24 * 365,
   });

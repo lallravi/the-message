@@ -34,7 +34,7 @@ export async function recordAccessAttempt(input: {
     },
   });
 
-  if (input.alertAdmin !== false) {
+  if (input.alertAdmin !== false && input.outcome !== "PENDING_DEVICE" && input.outcome !== "BLOCKED_NEW_DEVICE") {
     await sendAdminAccessAlert({
       outcome: input.outcome,
       name: input.name,

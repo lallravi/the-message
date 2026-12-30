@@ -3,12 +3,15 @@ import type { NextAuthConfig } from "next-auth";
 const PUBLIC_PAGE_PATHS = new Set([
   "/",
   "/sign-in",
+  "/pending-approval",
   "/robots.txt",
 ]);
 
 function isPublicPath(path: string) {
   if (PUBLIC_PAGE_PATHS.has(path)) return true;
   if (path.startsWith("/api/auth")) return true;
+  if (path.startsWith("/api/pending-approval")) return true;
+  if (path === "/api/pending-approval/complete") return true;
   if (path === "/api/register") return true;
   return false;
 }
@@ -48,9 +51,11 @@ export default {
       const role = auth?.user?.role;
 
       if (isPublicPath(path)) {
-        if (isLoggedIn && path === "/sign-in") {
-          return Response.redirect(new URL("/the-message", request.nextUrl));
-        }
+        // Never bounce /sign-in to /the-message from the JWT alone.
+        // A leftover cookie can still decode while the database session
+        // or device lock is no longer valid. That bounce, followed by
+        // /the-message sending the visitor back to /sign-in, produced a
+        // redirect loop and the iPhone "This page couldn't load" screen.
         return true;
       }
 
@@ -76,7 +81,9 @@ export default {
         if (path.startsWith("/api/")) {
           return Response.json({ error: "Unauthorized" }, { status: 401 });
         }
-        return Response.redirect(new URL("/sign-in", request.nextUrl));
+        const signInUrl = new URL("/sign-in", request.nextUrl);
+        signInUrl.searchParams.set("callbackUrl", path);
+        return Response.redirect(signInUrl);
       }
 
       if (path.startsWith("/admin") || path.startsWith("/api/admin")) {
